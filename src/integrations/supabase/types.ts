@@ -23,6 +23,7 @@ export type Database = {
           is_active: boolean
           max_uses: number
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -65,6 +66,7 @@ export type Database = {
           user_id: string
           venue: string | null
         }
+        ComputedFields: never
         Insert: {
           away_score?: number
           away_team_name: string
@@ -129,6 +131,7 @@ export type Database = {
           number: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -157,6 +160,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category?: string | null
           created_at?: string
@@ -192,13 +196,14 @@ export type Database = {
           logo_url: string | null
           name: string
           phone: string | null
-          players: Json
+          players: NonNullable<Json>
           sdi_code: string | null
           season: string | null
           updated_at: string
           user_id: string
           vat_number: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           category?: string | null
@@ -209,7 +214,7 @@ export type Database = {
           logo_url?: string | null
           name: string
           phone?: string | null
-          players?: Json
+          players?: NonNullable<Json>
           sdi_code?: string | null
           season?: string | null
           updated_at?: string
@@ -226,7 +231,7 @@ export type Database = {
           logo_url?: string | null
           name?: string
           phone?: string | null
-          players?: Json
+          players?: NonNullable<Json>
           sdi_code?: string | null
           season?: string | null
           updated_at?: string
@@ -249,6 +254,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           birth_date?: string | null
           created_at?: string
@@ -296,6 +302,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -331,27 +338,28 @@ export type Database = {
           away_score: number
           away_team_name: string
           created_at: string
-          events: Json
+          events: NonNullable<Json>
           home_score: number
           home_team_name: string
           id: string
           match_date: string
-          period_scores: Json
-          player_stats: Json
+          period_scores: NonNullable<Json>
+          player_stats: NonNullable<Json>
           tournament_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           away_score?: number
           away_team_name: string
           created_at?: string
-          events?: Json
+          events?: NonNullable<Json>
           home_score?: number
           home_team_name: string
           id?: string
           match_date?: string
-          period_scores?: Json
-          player_stats?: Json
+          period_scores?: NonNullable<Json>
+          player_stats?: NonNullable<Json>
           tournament_id: string
           user_id: string
         }
@@ -359,13 +367,13 @@ export type Database = {
           away_score?: number
           away_team_name?: string
           created_at?: string
-          events?: Json
+          events?: NonNullable<Json>
           home_score?: number
           home_team_name?: string
           id?: string
           match_date?: string
-          period_scores?: Json
-          player_stats?: Json
+          period_scores?: NonNullable<Json>
+          player_stats?: NonNullable<Json>
           tournament_id?: string
           user_id?: string
         }
@@ -391,6 +399,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           figc?: string
@@ -430,18 +439,19 @@ export type Database = {
           is_active: boolean
           is_public: boolean
           name: string
-          players: Json
+          players: NonNullable<Json>
           team_name: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
           is_active?: boolean
           is_public?: boolean
           name: string
-          players?: Json
+          players?: NonNullable<Json>
           team_name: string
           updated_at?: string
           user_id: string
@@ -452,7 +462,7 @@ export type Database = {
           is_active?: boolean
           is_public?: boolean
           name?: string
-          players?: Json
+          players?: NonNullable<Json>
           team_name?: string
           updated_at?: string
           user_id?: string
