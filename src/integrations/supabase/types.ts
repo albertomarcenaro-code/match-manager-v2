@@ -199,6 +199,7 @@ export type Database = {
           players: NonNullable<Json>
           sdi_code: string | null
           season: string | null
+          team_code: string | null
           updated_at: string
           user_id: string
           vat_number: string | null
@@ -217,6 +218,7 @@ export type Database = {
           players?: NonNullable<Json>
           sdi_code?: string | null
           season?: string | null
+          team_code?: string | null
           updated_at?: string
           user_id: string
           vat_number?: string | null
@@ -234,6 +236,7 @@ export type Database = {
           players?: NonNullable<Json>
           sdi_code?: string | null
           season?: string | null
+          team_code?: string | null
           updated_at?: string
           user_id?: string
           vat_number?: string | null
@@ -469,12 +472,63 @@ export type Database = {
         }
         Relationships: []
       }
+      user_team_joins: {
+        Row: {
+          id: string
+          joined_at: string
+          team_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          joined_at?: string
+          team_id: string
+          user_id: string
+        }
+        Update: {
+          id?: string
+          joined_at?: string
+          team_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_team_joins_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "saved_teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      join_team_by_code: {
+        Args: { p_code: string }
+        Returns: {
+          category: string
+          id: string
+          name: string
+          season: string
+          team_code: string
+        }[]
+      }
+      lookup_team_by_code: {
+        Args: { p_code: string }
+        Returns: {
+          category: string
+          id: string
+          name: string
+          season: string
+          team_code: string
+        }[]
+      }
       use_invitation_code: { Args: { p_code: string }; Returns: boolean }
+      user_team_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
       validate_invitation_code: { Args: { p_code: string }; Returns: boolean }
     }
     Enums: {

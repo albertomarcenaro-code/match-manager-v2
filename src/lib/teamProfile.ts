@@ -75,8 +75,9 @@ export async function fetchSavedTeams(userId: string): Promise<SavedTeamsResult>
   // Id delle squadre joinate (la tabella può non esistere su DB vecchi).
   let joinedIds: string[] = [];
   try {
-    const { data } = await supabase.from("user_team_joins" as any).select("team_id").eq("user_id", userId);
-    joinedIds = ((data || []) as any[]).map(r => r.team_id).filter(Boolean);
+    const { data, error } = await supabase.from("user_team_joins").select("team_id").eq("user_id", userId);
+    if (error) return { rows: [], teamCodeAvailable: false, error: { message: error.message } };
+    joinedIds = (data || []).map(r => r.team_id);
   } catch {
     joinedIds = [];
   }

@@ -85,11 +85,11 @@ export function MatchDetailsTab(props: Props) {
     if (!user) return;
     (async () => {
       setLoadingTeams(true);
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("saved_teams")
         .select("id, name, category")
-        .eq("user_id", user.id)
         .order("updated_at", { ascending: false });
+      if (error) toast.error("Impossibile caricare le squadre. Riprova.");
       const rows: TeamRow[] = (data || []).map((t: any) => {
         const { leva, category } = decodeCategory(t.category);
         return { id: t.id, name: t.name, leva, category };
@@ -133,8 +133,7 @@ export function MatchDetailsTab(props: Props) {
       const { data, error } = await supabase
         .from("team_members")
         .select("id, team_id, full_name, birth_date, figc_number, fiscal_code, role, jersey_number")
-        .eq("user_id", user.id)
-        .eq("team_id", metadata.teamId!)
+        .eq("team_id", metadata.teamId)
         .order("role")
         .order("full_name");
       if (error) toast.error("Errore caricamento anagrafica");

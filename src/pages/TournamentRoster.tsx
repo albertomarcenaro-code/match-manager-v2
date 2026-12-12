@@ -25,6 +25,7 @@ import { buildLineupPdf } from "@/lib/lineupPdf";
 import { fetchTeamProfile, getLogoDataUrl } from "@/lib/teamProfile";
 import type { TeamMember } from "@/pages/TeamMembers";
 import type { MatchMetadata } from "@/types/match";
+import { useActiveTeamId } from "@/hooks/useActiveTeamId";
 
 interface SavedTeam {
   id: string;
@@ -54,6 +55,7 @@ export default function TournamentRoster() {
   const { id: tournamentId } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const joinedTeamId = useActiveTeamId();
 
   const [tournamentName, setTournamentName] = useState<string>("");
   const [loadingMeta, setLoadingMeta] = useState(true);
@@ -178,18 +180,21 @@ export default function TournamentRoster() {
     if (!user || !tournamentId) return;
     let cancelled = false;
     (async () => {
-      const [{ data: savedRows }, { data: memberRows }] = await Promise.all([
+      let memberQuery = supabase.from("team_members").select("id, full_name, role, figc_number");
+      if (joinedTeamId) memberQuery = memberQuery.eq("team_id", joinedTeamId);
+      const [{ data: savedRows, error: staffError }, { data: memberRows, error: memberError }] = await Promise.all([
         supabase
           .from("tournament_staff")
           .select("id, name, role, figc, selected")
           .eq("tournament_id", tournamentId)
           .eq("user_id", user.id),
-        supabase
-          .from("team_members")
-          .select("id, full_name, role, figc_number")
-          .eq("user_id", user.id),
+        memberQuery,
       ]);
       if (cancelled) return;
+      if (staffError || memberError) {
+        toast.error("Impossibile caricare lo staff della squadra. Riprova.");
+        return;
+      }
       const list: StaffDraft[] = (savedRows || []).map(r => ({
         id: r.id,
         name: r.name,
@@ -210,7 +215,7 @@ export default function TournamentRoster() {
       setStaffReady(true);
     })();
     return () => { cancelled = true; };
-  }, [user, tournamentId]);
+  }, [user, tournamentId, joinedTeamId]);
 
   const updateStaff = (id: string, patch: Partial<StaffDraft>) =>
     setStaff(prev => prev.map(s => (s.id === id ? { ...s, ...patch } : s)));

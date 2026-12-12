@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
-import { joinTeamByCode, getActiveTeam, leaveTeamJoin, lookupTeamByCode } from '@/lib/teams';
+import { joinTeamByCode, getActiveTeam, leaveTeamJoin, lookupTeamByCode, clearActiveTeam } from '@/lib/teams';
 import { useActiveTeamId } from '@/hooks/useActiveTeamId';
 
 export default function JoinTeam() {
@@ -25,8 +25,9 @@ export default function JoinTeam() {
 
   useEffect(() => {
     // If we came with ?code=, set it and let the form stay focused on it.
-    if (searchParams.get('code')) {
-      setCode(searchParams.get('code')!.trim());
+    const suppliedCode = searchParams.get('code');
+    if (suppliedCode) {
+      setCode(suppliedCode.trim());
     }
   }, [searchParams]);
 
@@ -35,9 +36,10 @@ export default function JoinTeam() {
     if (!authLoading && user && !isGuest && activeTeamId) {
       const stored = getActiveTeam();
       if (stored.teamId === activeTeamId && stored.code) {
-        lookupTeamByCode(stored.code).then(team => {
-          if (team) setJoinedTeam({ id: team.id, name: team.name, code: stored.code });
-        });
+        const storedCode = stored.code;
+        lookupTeamByCode(storedCode).then(team => {
+          if (team) setJoinedTeam({ id: team.id, name: team.name, code: storedCode });
+        }).catch(error => toast.error(error.message));
       }
     }
   }, [user, isGuest, authLoading, activeTeamId]);
@@ -52,13 +54,13 @@ export default function JoinTeam() {
     setSubmitting(true);
     try {
       const result = await joinTeamByCode(code, user?.id);
-      if (!result.ok) {
+      if (!result.ok || !result.teamId || !result.teamName) {
         toast.error(result.error ?? 'Impossibile unirti alla squadra.', {
           description: 'Controlla il codice e riprova.',
         });
         return;
       }
-      setJoinedTeam({ id: result.teamId!, name: result.teamName!, code: code.trim().toUpperCase() });
+      setJoinedTeam({ id: result.teamId, name: result.teamName, code: code.trim().toUpperCase() });
       toast.success(`Sei ora membro della squadra "${result.teamName}". La rosa è ora condivisa con gli altri dirigenti/allenatori della leva.`);
     } finally {
       setSubmitting(false);
@@ -67,23 +69,20 @@ export default function JoinTeam() {
 
   const handleLeave = async () => {
     if (!user || isGuest || !joinedTeam) return;
+    setSubmitting(true);
     try {
       const left = await leaveTeamJoin(joinedTeam.id, user.id);
-      localStorage.removeItem('match-manager:active-team');
-      localStorage.removeItem('match-manager:active-team-user');
-      setJoinedTeam(null);
-      if (left) {
-        toast.success('Sei uscito dalla squadra. La rosa non è più condivisa con te.');
-      } else {
-        // Il server potrebbe non aver ancora la tabella user_team_joins: in
-        // ogni caso ricostruiamo il locale così l'utente vede il team scollegato.
-        toast.info('Collegamento squadra rimosso dalla sessione.');
+      if (!left) {
+        toast.error('Impossibile uscire dalla squadra. Il collegamento è ancora attivo: controlla la connessione e riprova.');
+        return;
       }
-    } catch (e) {
-      localStorage.removeItem('match-manager:active-team');
-      localStorage.removeItem('match-manager:active-team-user');
+      clearActiveTeam();
       setJoinedTeam(null);
-      toast.info('Collegamento squadra rimosso dalla sessione.');
+      toast.success('Sei uscito dalla squadra. La rosa non è più condivisa con te.');
+    } catch (e) {
+      toast.error('Impossibile uscire dalla squadra. Riprova.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -152,7 +151,7 @@ export default function JoinTeam() {
               <Button variant="outline" className="flex-1 gap-2" onClick={() => navigate('/my-teams')}>
                 <Link2 className="h-4 w-4" /> Vai a La Mia Squadra
               </Button>
-              <Button variant="ghost" className="gap-2" onClick={handleLeave}>
+              <Button variant="ghost" className="gap-2" onClick={handleLeave} disabled={submitting}>
                 Esci dalla squadra
               </Button>
               <Button variant="ghost" className="gap-2 text-muted-foreground" onClick={handleClear}>
