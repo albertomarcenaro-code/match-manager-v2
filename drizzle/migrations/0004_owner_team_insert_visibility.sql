@@ -1,0 +1,2 @@
+ALTER POLICY "Users view owned and joined teams" ON public.saved_teams USING (user_id = (select auth.uid()) OR id IN (select public.user_team_ids()));
+ALTER POLICY "Users update owned and joined teams" ON public.saved_teams USING (user_id = (select auth.uid()) OR id IN (select public.user_team_ids())) WITH CHECK (user_id = (select auth.uid()) OR id IN (select public.user_team_ids()));
