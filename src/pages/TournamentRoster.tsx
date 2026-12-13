@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Helmet } from "react-helmet";
 import { useNavigate, useParams } from "react-router-dom";
 import { Header } from "@/components/layout/Header";
@@ -26,6 +26,7 @@ import { fetchTeamProfile, getLogoDataUrl } from "@/lib/teamProfile";
 import type { TeamMember } from "@/pages/TeamMembers";
 import type { MatchMetadata } from "@/types/match";
 import { useActiveTeamId } from "@/hooks/useActiveTeamId";
+import { getRemovedStaffIds } from "@/lib/tournamentRoster";
 
 interface SavedTeam {
   id: string;

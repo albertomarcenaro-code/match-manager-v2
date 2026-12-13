@@ -5,7 +5,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { getMatchCacheKey, resolveMatchRecovery } from '@/lib/matchCache';
+import { getMatchCacheKey, resolveMatchRecovery, restoreCachedMatch } from '@/lib/matchCache';
 
 const createEmptyPlayer = (): Player => ({
   id: '',
@@ -246,17 +246,9 @@ export const useMatch = () => {
   const isReady = !!storageKey && readyKey === storageKey;
 
   // Only guests restore synchronously. Account matches wait for the cloud.
-  const [state, setState] = useState<MatchState>(() => {
-    const saved = isGuest && storageKey ? localStorage.getItem(storageKey) : null;
-    if (saved) {
-      try {
-        return { ...initialState, ...JSON.parse(saved) };
-      } catch (e) {
-        return initialState;
-      }
-    }
-    return initialState;
-  });
+  const [state, setState] = useState<MatchState>(() =>
+    isGuest ? restoreCachedMatch(localStorage, storageKey, initialState) : initialState
+  );
 
   // Local cache: save to localStorage on every state change (for crash recovery / tab reload)
   useEffect(() => {
@@ -271,9 +263,15 @@ export const useMatch = () => {
     setRecoveryError(false);
     dbMatchIdRef.current = null;
     if (isGuest) {
+      // React Router can reuse this hook when the route changes from one match
+      // to another. Restore only the new match's own cache; with no cache the
+      // previous roster, score, events and timer must disappear completely.
+      const restored = restoreCachedMatch(localStorage, storageKey, initialState);
+      restoredStateRef.current = restored;
+      setState(restored);
       readyKeyRef.current = storageKey;
       setReadyKey(storageKey);
-      return;
+      return () => { cancelled = true; readyKeyRef.current = null; };
     }
     if (!user || !id || !storageKey) return;
     
@@ -329,55 +327,12 @@ export const useMatch = () => {
         }
 
 
-        // No DB match yet. If this is a tournament match and we have no local cache,
-        // try to pre-populate roster + jersey numbers from the latest match in same tournament.
+        // A new tournament match starts empty here. MatchApp receives the current
+        // convocati from TournamentDetail and preloads only that roster; copying
+        // the previous match would resurrect removed players and its opponent.
         const draft = resolveMatchRecovery(null, cachedState, initialState);
         restoredStateRef.current = draft;
         setState(draft);
-        if (!cachedState && tournamentId) {
-          const { data: prev, error: previousError } = await supabase
-            .from('matches')
-            .select('match_data, home_team_name, away_team_name')
-            .eq('user_id', user.id)
-            .eq('tournament_id', tournamentId)
-            .order('match_date', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          if (previousError) throw previousError;
-          if (cancelled) return;
-
-          if (prev?.match_data) {
-            const md = prev.match_data as any;
-            const fs = md.fullState;
-            if (fs?.homeTeam && fs?.awayTeam) {
-              // Reset per-match stats but keep roster + numbers + starters
-              const resetPlayer = (p: Player): Player => ({
-                ...p,
-                isOnField: !!p.isStarter,
-                isExpelled: false,
-                goals: 0,
-                cards: { yellow: 0, red: 0 },
-                currentEntryTime: null,
-                totalSecondsPlayed: 0,
-                secondsPlayedPerPeriod: {},
-              });
-              setState({
-                ...initialState,
-                homeTeam: {
-                  name: fs.homeTeam.name,
-                  score: 0,
-                  players: (fs.homeTeam.players || []).map(resetPlayer),
-                },
-                awayTeam: {
-                  name: fs.awayTeam.name,
-                  score: 0,
-                  players: (fs.awayTeam.players || []).map(resetPlayer),
-                },
-              });
-              toast.success('Formazione precedente ripristinata');
-            }
-          }
-        }
       } catch (err) {
         succeeded = false;
         if (cancelled) return;

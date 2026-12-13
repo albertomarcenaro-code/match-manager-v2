@@ -5,6 +5,20 @@ export function resolveMatchRecovery<T>(cloudState: T | null, cachedState: T | n
   return cloudState ?? cachedState ?? emptyState;
 }
 
+export function restoreCachedMatch<T extends object>(storage: Storage, key: string | null, emptyState: T): T {
+  if (!key) return emptyState;
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return emptyState;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? { ...emptyState, ...parsed }
+      : emptyState;
+  } catch {
+    return emptyState;
+  }
+}
+
 export function getMatchCacheKey(matchId: string | undefined, userId: string | null, isGuest: boolean): string | null {
   const scope = isGuest ? 'guest' : userId ? `user:${userId}` : null;
   return scope ? `match-cache:v1:${scope}:${matchId || 'draft'}` : null;

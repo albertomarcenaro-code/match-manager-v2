@@ -28,6 +28,7 @@ import ExcelJS from "exceljs";
 import { ShareLiveButton } from "@/components/live/ShareLiveButton";
 import { aggregateTournamentStats } from "@/lib/tournamentStats";
 import { useTournamentJerseys } from "@/hooks/useTournamentJerseys";
+import { toTournamentMatchPlayers } from "@/lib/tournamentRoster";
 
 interface TournamentData {
   id: string;
@@ -123,11 +124,7 @@ export default function TournamentDetail() {
     const matchId = crypto.randomUUID();
     navigate(`/match/${matchId}?tournamentId=${tournamentId}`, {
       state: {
-        preloadedHomePlayers: tournamentRoster.map(r => ({
-          id: r.id,
-          name: r.name,
-          number: r.number,
-        })),
+        preloadedHomePlayers: toTournamentMatchPlayers(tournamentRoster),
         // La distinta del torneo è già preparata nella rosa: vai diretto alle rose (avversari)
         skipToRoster: true,
       },

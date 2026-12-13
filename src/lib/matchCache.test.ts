@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearMatchCaches, getMatchCacheKey, resolveMatchRecovery } from './matchCache';
+import { clearMatchCaches, getMatchCacheKey, resolveMatchRecovery, restoreCachedMatch } from './matchCache';
 
 function memoryStorage(entries: Record<string, string>): Storage {
   const map = new Map(Object.entries(entries));
@@ -62,4 +62,23 @@ test('a match saved on another device restores even with no local copy', () => {
 test('unsaved drafts and guest matches retain their recovery copy', () => {
   const draft = { homeScore: 1, events: ['goal'] };
   assert.deepEqual(resolveMatchRecovery(null, draft, { homeScore: 0, events: [] }), draft);
+});
+
+test('a new guest match starts empty instead of inheriting the previous match', () => {
+  const empty = { homeScore: 0, awayScore: 0, players: [] as string[], events: [] as string[] };
+  const storage = memoryStorage({
+    'match-cache:v1:guest:previous': JSON.stringify({ homeScore: 3, players: ['VECCHIO'], events: ['goal'] }),
+  });
+  assert.deepEqual(restoreCachedMatch(storage, 'match-cache:v1:guest:new', empty), empty);
+});
+
+test('reopening the same guest match still restores its own recovery copy', () => {
+  const empty = { homeScore: 0, players: [] as string[] };
+  const storage = memoryStorage({
+    'match-cache:v1:guest:current': JSON.stringify({ homeScore: 2, players: ['OSPITE'] }),
+  });
+  assert.deepEqual(restoreCachedMatch(storage, 'match-cache:v1:guest:current', empty), {
+    homeScore: 2,
+    players: ['OSPITE'],
+  });
 });
