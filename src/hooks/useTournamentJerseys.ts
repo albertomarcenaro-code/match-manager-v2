@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { restorePendingJerseys, withoutPendingJersey } from '@/lib/tournamentRoster';
 
 export interface JerseyEntry {
   id: string; // player_id (uuid client-side, text in DB)
@@ -31,6 +33,8 @@ export function useTournamentJerseys(tournamentId: string | null | undefined) {
   const [loaded, setLoaded] = useState(false);
   const flushTimer = useRef<number | null>(null);
   const pending = useRef<Map<string, JerseyEntry>>(new Map());
+  const inFlight = useRef<Promise<void> | null>(null);
+  const removedPlayerIds = useRef<Set<string>>(new Set());
 
   // Load existing jerseys + names
   useEffect(() => {
@@ -49,7 +53,10 @@ export function useTournamentJerseys(tournamentId: string | null | undefined) {
         .eq('tournament_id', tournamentId)
         .eq('user_id', user.id);
       if (cancelled) return;
-      if (!error && data) {
+      if (error) {
+        console.error('Failed to load tournament jerseys:', error);
+        toast.error('Impossibile caricare i numeri di maglia del torneo. Riprova.');
+      } else if (data) {
         const jm = new Map<string, number | null>();
         const nm = new Map<string, string>();
         for (const row of data) {
@@ -64,33 +71,61 @@ export function useTournamentJerseys(tournamentId: string | null | undefined) {
     return () => { cancelled = true; };
   }, [tournamentId, user?.id, isGuest]);
 
+  /**
+   * Save all pending entries. Writes are serialized so a deletion cannot be
+   * overtaken by an older upsert. Failed entries are queued again unless a
+   * newer edit or an explicit removal has superseded them.
+   */
   const flush = useCallback(async () => {
     if (!tournamentId || !user || isGuest) {
       pending.current.clear();
       return;
     }
-    const entries = Array.from(pending.current.values());
-    pending.current.clear();
-    if (!entries.length) return;
 
-    const toUpsert = entries
-      .filter(e => e.id && e.name)
-      .map(e => ({
-        tournament_id: tournamentId,
-        user_id: user.id,
-        player_id: e.id,
-        player_name: e.name,
-        jersey_number: e.number,
-      }));
-
-    try {
-      if (toUpsert.length) {
-        await supabase
-          .from('tournament_jersey_numbers')
-          .upsert(toUpsert, { onConflict: 'tournament_id,player_id' });
+    while (true) {
+      if (inFlight.current) {
+        await inFlight.current;
+        continue;
       }
-    } catch (e) {
-      console.error('Failed to persist tournament jerseys:', e);
+
+      const entries = Array.from(pending.current.values());
+      pending.current.clear();
+      if (!entries.length) return;
+
+      const operation = (async () => {
+        const toUpsert = entries
+          .filter(e => e.id && e.name && !removedPlayerIds.current.has(e.id))
+          .map(e => ({
+            tournament_id: tournamentId,
+            user_id: user.id,
+            player_id: e.id,
+            player_name: e.name,
+            jersey_number: e.number,
+          }));
+
+        if (!toUpsert.length) return;
+        try {
+          const { error } = await supabase
+            .from('tournament_jersey_numbers')
+            .upsert(toUpsert, { onConflict: 'tournament_id,player_id' });
+          if (error) throw error;
+        } catch (error) {
+          // Include sia gli errori restituiti sia le interruzioni di rete.
+          pending.current = restorePendingJerseys(
+            pending.current,
+            entries,
+            removedPlayerIds.current,
+          );
+          throw error;
+        }
+      })();
+
+      inFlight.current = operation;
+      try {
+        await operation;
+      } finally {
+        if (inFlight.current === operation) inFlight.current = null;
+      }
     }
   }, [tournamentId, user?.id, isGuest]);
 
@@ -98,7 +133,10 @@ export function useTournamentJerseys(tournamentId: string | null | undefined) {
     if (flushTimer.current) window.clearTimeout(flushTimer.current);
     flushTimer.current = window.setTimeout(() => {
       flushTimer.current = null;
-      flush();
+      void flush().catch(error => {
+        console.error('Failed to persist tournament jerseys:', error);
+        toast.error('Numero di maglia non salvato. Riprova o apri la rosa del torneo e premi Salva.');
+      });
     }, 500);
   }, [flush]);
 
@@ -121,15 +159,17 @@ export function useTournamentJerseys(tournamentId: string | null | undefined) {
    */
   const upsertJersey = useCallback((entry: JerseyEntry) => {
     if (!entry.id) return;
+    removedPlayerIds.current.delete(entry.id);
     applyLocal(entry);
     pending.current.set(entry.id, entry);
     scheduleFlush();
   }, [applyLocal, scheduleFlush]);
 
-  /** Batch upsert + immediate flush. */
+  /** Batch upsert + immediate flush. Database errors reach the caller. */
   const upsertMany = useCallback(async (entries: JerseyEntry[]) => {
     for (const e of entries) {
       if (!e.id) continue;
+      removedPlayerIds.current.delete(e.id);
       applyLocal(e);
       pending.current.set(e.id, e);
     }
@@ -140,8 +180,7 @@ export function useTournamentJerseys(tournamentId: string | null | undefined) {
     await flush();
   }, [applyLocal, flush]);
 
-  const removePlayer = useCallback(async (playerId: string) => {
-    if (!playerId) return;
+  const removeLocal = useCallback((playerId: string) => {
     setJerseys(prev => {
       const next = new Map(prev);
       next.delete(playerId);
@@ -152,23 +191,43 @@ export function useTournamentJerseys(tournamentId: string | null | undefined) {
       next.delete(playerId);
       return next;
     });
-    pending.current.delete(playerId);
-    if (flushTimer.current) {
-      window.clearTimeout(flushTimer.current);
-      flushTimer.current = null;
+  }, []);
+
+  const removePlayer = useCallback(async (playerId: string) => {
+    if (!playerId) return;
+    const previousPending = pending.current.get(playerId);
+    removedPlayerIds.current.add(playerId);
+    // Only discard the removed player's edit; all other pending numbers remain.
+    pending.current = withoutPendingJersey(pending.current, playerId);
+
+    if (!tournamentId || !user || isGuest) {
+      removeLocal(playerId);
+      return;
     }
-    if (!tournamentId || !user || isGuest) return;
+
+    // Wait for an older in-flight upsert before deleting the same row.
+    const activeWrite = inFlight.current;
+    if (activeWrite) {
+      try { await activeWrite; } catch { /* Its original caller reports the error. */ }
+    }
+
     try {
-      await supabase
+      const { error } = await supabase
         .from('tournament_jersey_numbers')
         .delete()
         .eq('tournament_id', tournamentId)
         .eq('user_id', user.id)
         .eq('player_id', playerId);
-    } catch (e) {
-      console.error('Failed to remove tournament player:', e);
+      if (error) throw error;
+    } catch (error) {
+      removedPlayerIds.current.delete(playerId);
+      if (previousPending && !pending.current.has(playerId)) {
+        pending.current.set(playerId, previousPending);
+      }
+      throw error;
     }
-  }, [tournamentId, user?.id, isGuest]);
+    removeLocal(playerId);
+  }, [tournamentId, user?.id, isGuest, removeLocal]);
 
   const getNumber = useCallback(
     (playerId: string): number | null => {

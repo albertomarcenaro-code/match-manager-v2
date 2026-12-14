@@ -395,6 +395,7 @@ export type Database = {
           created_at: string
           figc: string
           id: string
+          is_dismissed: boolean
           name: string
           role: string
           selected: boolean
@@ -407,6 +408,7 @@ export type Database = {
           created_at?: string
           figc?: string
           id?: string
+          is_dismissed?: boolean
           name: string
           role?: string
           selected?: boolean
@@ -418,6 +420,7 @@ export type Database = {
           created_at?: string
           figc?: string
           id?: string
+          is_dismissed?: boolean
           name?: string
           role?: string
           selected?: boolean

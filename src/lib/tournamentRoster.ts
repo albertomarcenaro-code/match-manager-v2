@@ -21,3 +21,16 @@ export function withoutPendingJersey<T>(pending: Map<string, T>, removedPlayerId
   next.delete(removedPlayerId);
   return next;
 }
+
+/** Retry failed writes without overwriting newer edits or restoring removed players. */
+export function restorePendingJerseys<T extends { id: string }>(
+  pending: Map<string, T>,
+  failed: T[],
+  removedPlayerIds: ReadonlySet<string>,
+): Map<string, T> {
+  const next = new Map(pending);
+  for (const entry of failed) {
+    if (!next.has(entry.id) && !removedPlayerIds.has(entry.id)) next.set(entry.id, entry);
+  }
+  return next;
+}

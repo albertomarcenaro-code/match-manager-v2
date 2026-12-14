@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getRemovedStaffIds, toTournamentMatchPlayers, withoutPendingJersey } from './tournamentRoster';
+import { getRemovedStaffIds, restorePendingJerseys, toTournamentMatchPlayers, withoutPendingJersey } from './tournamentRoster';
 
 test('a new tournament match receives exactly the current convocati', () => {
   const current = [
@@ -11,10 +11,13 @@ test('a new tournament match receives exactly the current convocati', () => {
   assert.equal(toTournamentMatchPlayers(current).some(p => p.id === 'removed-player'), false);
 });
 
-test('saved staff removed from the draft remains scheduled for database deletion', () => {
+test('saved and suggested staff removed from the draft remain scheduled for dismissal', () => {
   assert.deepEqual(
-    getRemovedStaffIds(['staff-kept', 'staff-removed'], ['staff-kept', 'staff-new']),
-    ['staff-removed'],
+    getRemovedStaffIds(
+      ['staff-kept', 'staff-removed', 'registry-staff-removed'],
+      ['staff-kept', 'staff-new'],
+    ),
+    ['staff-removed', 'registry-staff-removed'],
   );
 });
 
@@ -26,4 +29,23 @@ test('removing a player preserves another player pending jersey number', () => {
   const next = withoutPendingJersey(pending, 'player-b');
   assert.deepEqual(next.get('player-a'), { number: 8 });
   assert.equal(next.has('player-b'), false);
+});
+
+test('a failed jersey save is retried without overwriting a newer edit', () => {
+  const pending = new Map([
+    ['player-a', { id: 'player-a', number: 99 }],
+  ]);
+  const next = restorePendingJerseys(pending, [
+    { id: 'player-a', number: 8 },
+    { id: 'player-b', number: 12 },
+  ], new Set());
+  assert.deepEqual(next.get('player-a'), { id: 'player-a', number: 99 });
+  assert.deepEqual(next.get('player-b'), { id: 'player-b', number: 12 });
+});
+
+test('a failed save never restores a player explicitly removed meanwhile', () => {
+  const next = restorePendingJerseys(new Map(), [
+    { id: 'player-removed', number: 7 },
+  ], new Set(['player-removed']));
+  assert.equal(next.size, 0);
 });

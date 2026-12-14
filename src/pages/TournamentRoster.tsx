@@ -176,6 +176,8 @@ export default function TournamentRoster() {
   const [staff, setStaff] = useState<StaffDraft[]>([]);
   const [staffReady, setStaffReady] = useState(false);
   const [staffToDelete, setStaffToDelete] = useState<StaffDraft | null>(null);
+  // Snapshot sopravvissuto alle rimozioni nella bozza: serve a persistere le cancellazioni.
+  const initialStaffRef = useRef<StaffDraft[]>([]);
 
   useEffect(() => {
     if (!user || !tournamentId) return;
@@ -186,7 +188,7 @@ export default function TournamentRoster() {
       const [{ data: savedRows, error: staffError }, { data: memberRows, error: memberError }] = await Promise.all([
         supabase
           .from("tournament_staff")
-          .select("id, name, role, figc, selected")
+          .select("id, name, role, figc, selected, is_dismissed")
           .eq("tournament_id", tournamentId)
           .eq("user_id", user.id),
         memberQuery,
@@ -196,7 +198,12 @@ export default function TournamentRoster() {
         toast.error("Impossibile caricare lo staff della squadra. Riprova.");
         return;
       }
-      const list: StaffDraft[] = (savedRows || []).map(r => ({
+      const dismissedNames = new Set(
+        (savedRows || [])
+          .filter(r => r.is_dismissed)
+          .map(r => r.name.trim().toLowerCase()),
+      );
+      const list: StaffDraft[] = (savedRows || []).filter(r => !r.is_dismissed).map(r => ({
         id: r.id,
         name: r.name,
         role: r.role || "",
@@ -208,10 +215,11 @@ export default function TournamentRoster() {
       for (const m of memberRows || []) {
         if ((m.role || "").toLowerCase() === "giocatore") continue;
         const k = m.full_name.trim().toLowerCase();
-        if (known.has(k)) continue;
+        if (known.has(k) || dismissedNames.has(k)) continue;
         known.add(k);
         list.push({ id: crypto.randomUUID(), name: m.full_name, role: m.role || "", figc: m.figc_number || "", selected: false, existed: false });
       }
+      initialStaffRef.current = list;
       setStaff(list);
       setStaffReady(true);
     })();
@@ -253,13 +261,17 @@ export default function TournamentRoster() {
     if (!deleteTarget) return;
     const target = deleteTarget;
     setDeleteTarget(null);
-    setPlayers(prev => prev.filter(p => p.id !== target.id));
     if (target.existed) {
-      try { await removePlayer(target.id); } catch (e) {
+      try {
+        await removePlayer(target.id);
+      } catch (e) {
         console.error(e);
-        toast.error("Errore nella rimozione del giocatore");
+        toast.error("Giocatore non rimosso. Controlla la connessione e riprova.");
+        return;
       }
     }
+    // La bozza cambia solo dopo la conferma online: un errore non fa sparire il giocatore.
+    setPlayers(prev => prev.filter(p => p.id !== target.id));
   };
 
   const printDistinta = async () => {
@@ -401,33 +413,36 @@ export default function TournamentRoster() {
         }
         staffNames.add(k);
       }
-      if (staffCleaned.length > 0) {
+      const staffKeptIds = new Set(staffCleaned.map(s => s.id));
+      const initialStaffById = new Map(initialStaffRef.current.map(s => [s.id, s]));
+      const dismissedStaff = getRemovedStaffIds(initialStaffById.keys(), staffKeptIds)
+        .map(id => initialStaffById.get(id))
+        .filter((s): s is StaffDraft => Boolean(s));
+      const staffRows = [
+        ...staffCleaned.map(s => ({ ...s, is_dismissed: false })),
+        ...dismissedStaff.map(s => ({ ...s, selected: false, is_dismissed: true })),
+      ];
+      if (staffRows.length > 0) {
         const { error: staffErr } = await supabase
           .from("tournament_staff")
           .upsert(
-            staffCleaned.map(s => ({
+            staffRows.map(s => ({
               id: s.id,
               tournament_id: tournamentId,
               user_id: user.id,
-              name: s.name,
-              role: s.role,
-              figc: s.figc,
+              name: s.name.trim().toUpperCase(),
+              role: s.role.trim(),
+              figc: s.figc.trim(),
               selected: s.selected,
+              is_dismissed: s.is_dismissed,
             })),
             { onConflict: "id" },
           );
         if (staffErr) throw staffErr;
       }
-      const staffKeptIds = new Set(staffCleaned.map(s => s.id));
-      const staffToRemove = staff.filter(s => s.existed && !staffKeptIds.has(s.id));
-      if (staffToRemove.length > 0) {
-        const { error: delErr } = await supabase
-          .from("tournament_staff")
-          .delete()
-          .in("id", staffToRemove.map(s => s.id));
-        if (delErr) throw delErr;
-      }
-      setStaff(staffCleaned.map(s => ({ ...s, existed: true })));
+      const savedStaff = staffCleaned.map(s => ({ ...s, existed: true }));
+      initialStaffRef.current = savedStaff;
+      setStaff(savedStaff);
 
       // Refresh local draft state so existed flags update
       setPlayers(cleaned.map(p => ({
